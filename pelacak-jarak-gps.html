@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Pelacak Jarak GPS</title>
+<style>
+:root{
+  --bg:#eaf0f2; --panel:#ffffff; --ink:#0c2233; --muted:#51697a; --line:#c9d6dd;
+  --accent:#0b5cad; --on-accent:#ffffff; --contour:#c49a6c;
+  --good:#177245; --warn:#a85a00; --bad:#c0321f; --on-bad:#ffffff;
+  --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",ui-sans-serif,system-ui,sans-serif;
+  --text:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#09171f; --panel:#10252f; --ink:#e4eff4; --muted:#8fa8b6; --line:#233c4a;
+    --accent:#5cb8ff; --on-accent:#04121c; --contour:#6d5640;
+    --good:#4fd18b; --warn:#f0a840; --bad:#ff7a66; --on-bad:#2a0803;
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--text);line-height:1.45;min-height:100vh;min-height:100dvh}
+.app{max-width:520px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}
+
+/* Kepala halaman dengan garis kontur peta */
+.top{position:relative;padding:8px 0 22px;overflow:hidden}
+.top .contours{position:absolute;right:-70px;top:-50px;width:380px;height:230px;color:var(--contour);pointer-events:none}
+.top h1,.top p{position:relative}
+.top h1{margin:0 0 6px;font-family:var(--num);font-size:34px;line-height:1.05;letter-spacing:-.01em;font-weight:700}
+.top p{margin:0;color:var(--muted);font-size:15px;max-width:32ch}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+h2{margin:0 0 14px;font-size:18px;line-height:1.2}
+.label{display:block;font-size:14px;color:var(--muted);font-weight:600}
+.hint{margin:12px 2px 0;font-size:14px;color:var(--muted)}
+.note{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.note.warn{color:var(--warn)}
+
+/* Daftar persiapan */
+.checks{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:14px}
+.checks li{display:flex;gap:12px;align-items:flex-start}
+.checks strong{display:block;font-size:16px}
+.checks small{display:block;color:var(--muted);font-size:14px}
+.mark{flex:none;width:28px;height:28px;margin-top:1px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:15px;font-weight:800}
+.checks li[data-state="wait"] .mark{border-top-color:var(--accent);animation:spin .9s linear infinite}
+.checks li[data-state="ok"] .mark{background:var(--good);border-color:var(--good);color:var(--panel)}
+.checks li[data-state="ok"] .mark::after{content:"\2713"}
+.checks li[data-state="fail"] .mark{border-color:var(--bad);color:var(--bad)}
+.checks li[data-state="fail"] .mark::after{content:"\2715"}
+.checks li[data-state="fail"] small{color:var(--bad)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.checks li[data-state="wait"] .mark{animation:none}}
+
+/* Pilihan jenis aktivitas */
+.sport{border:0;margin:0 0 14px;padding:0}
+.sport legend{padding:0;margin-bottom:8px;font-size:14px;color:var(--muted);font-weight:600}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg label{position:relative;display:block;cursor:pointer}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;text-align:center;padding:12px 6px;border-radius:10px;border:2px solid var(--line);font-weight:700}
+.seg input:checked + span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg input:focus-visible + span{outline:3px solid var(--accent);outline-offset:2px}
+
+.settings{border-top:1px solid var(--line);padding-top:12px;font-size:15px}
+.settings summary{cursor:pointer;font-weight:600}
+.field{display:grid;gap:4px;margin-top:12px;font-weight:600;font-size:14px;color:var(--muted)}
+.field input,.field select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%}
+.settings small{display:block;margin-top:6px;color:var(--muted);font-size:13px}
+
+/* Tombol */
+.btn{appearance:none;border:0;cursor:pointer;width:100%;min-height:64px;border-radius:12px;font:inherit;font-size:19px;font-weight:700;background:var(--accent);color:var(--on-accent);padding:14px 18px;transition:transform .08s}
+.btn:active:not(:disabled){transform:scale(.985)}
+.btn:disabled{background:transparent;color:var(--muted);border:2px dashed var(--line);cursor:not-allowed}
+.btn.danger{background:var(--bad);color:var(--on-bad)}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line)}
+.btn.small{width:auto;min-height:44px;font-size:15px;padding:8px 16px}
+.btn:focus-visible,.link:focus-visible,summary:focus-visible,.field input:focus-visible,.field select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.link{appearance:none;background:none;border:0;padding:10px 2px;font:inherit;font-size:14px;color:var(--accent);text-decoration:underline;cursor:pointer}
+.stack{display:grid;gap:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+
+/* Layar berjalan */
+.status{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--muted);margin:0 0 14px}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.dot.good{background:var(--good)}
+.dot.warn{background:var(--warn)}
+.dot.bad{background:var(--bad)}
+.readout{padding:22px 18px 18px}
+.big{font-family:var(--num);font-weight:700;font-size:clamp(72px,24vw,120px);line-height:.95;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:4px}
+.big .unit{font-size:.3em;margin-left:.15em;color:var(--muted);letter-spacing:0}
+.sub{display:block;margin-top:6px;font-size:16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pair{display:grid;grid-template-columns:1fr 1fr;padding:0;overflow:hidden}
+.pair > div{padding:16px 18px}
+.pair > div + div{border-left:1px solid var(--line)}
+.val{font-family:var(--num);font-weight:700;font-size:clamp(34px,11vw,46px);line-height:1.1;font-variant-numeric:tabular-nums}
+.val .unit{font-size:.5em;color:var(--muted);margin-left:.15em}
+.val.sm{font-size:24px}
+.val.xs{font-size:20px}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);padding:0}
+.trio > div{padding:14px 16px}
+.trio > div + div{border-left:1px solid var(--line)}
+.trio.wrap{grid-template-columns:repeat(3,1fr)}
+.sum-grid{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:16px}
+.sum-grid > div{padding:12px 12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sum-grid > div:nth-child(3n){border-right:0}
+.sum-grid > div:nth-last-child(-n+3){border-bottom:0}
+
+/* Hasil */
+.viz{margin:16px 0 0}
+.viz svg{display:block;width:100%;height:auto;margin-top:6px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.route-line{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.pt-start{fill:var(--good)}
+.pt-end{fill:var(--bad)}
+.prof-area{fill:var(--accent);opacity:.16}
+.prof-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.steps{margin:12px 0 0;padding-left:20px;font-size:14px;color:var(--muted)}
+.steps li{margin-bottom:4px}
+.banner p{margin:0}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <svg class="contours" viewBox="0 0 380 230" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor" stroke-width="1.4">
+        <ellipse cx="270" cy="110" rx="26" ry="15" transform="rotate(-22 270 110)"/>
+        <ellipse cx="270" cy="110" rx="54" ry="33" transform="rotate(-22 270 110)"/>
+        <ellipse cx="270" cy="110" rx="86" ry="52" transform="rotate(-22 270 110)"/>
+        <ellipse cx="270" cy="110" rx="122" ry="74" transform="rotate(-22 270 110)"/>
+        <ellipse cx="270" cy="110" rx="162" ry="98" transform="rotate(-22 270 110)"/>
+        <ellipse cx="270" cy="110" rx="206" ry="124" transform="rotate(-22 270 110)"/>
+      </g>
+    </svg>
+    <h1>Pelacak Jarak GPS</h1>
+    <p>Catat jarak, waktu, dan ketinggian dari permukaan laut. Hasilnya bisa diunggah ke Strava.</p>
+  </header>
+
+  <div id="draftBanner" class="panel banner" hidden>
+    <p id="draftText"></p>
+    <div class="row">
+      <button id="btnDraftOpen" class="btn small" type="button">Buka dan ekspor</button>
+      <button id="btnDraftDrop" class="btn small ghost" type="button">Buang</button>
+    </div>
+  </div>
+
+  <!-- Layar 1: persiapan -->
+  <section id="screenPrep" aria-labelledby="prepTitle">
+    <div class="panel">
+      <h2 id="prepTitle">Persiapan</h2>
+      <ul class="checks">
+        <li id="ckNet" data-state="wait"><span class="mark" aria-hidden="true"></span><div><strong>Internet</strong><small>Memeriksa sambungan internet…</small></div></li>
+        <li id="ckGps" data-state="wait"><span class="mark" aria-hidden="true"></span><div><strong>GPS</strong><small>Mencari sinyal GPS…</small></div></li>
+        <li id="ckTime" data-state="wait"><span class="mark" aria-hidden="true"></span><div><strong>Jam</strong><small>Menunggu lokasi pertama…</small></div></li>
+      </ul>
+      <p id="secureNote" class="note warn" hidden>Halaman ini dibuka lewat alamat yang tidak aman, sehingga browser bisa menolak GPS. Buka lewat alamat https:// atau dari file yang tersimpan di ponsel.</p>
+
+      <fieldset class="sport">
+        <legend>Jenis aktivitas</legend>
+        <div class="seg">
+          <label><input type="radio" name="sport" value="run" checked><span>Lari</span></label>
+          <label><input type="radio" name="sport" value="walk"><span>Jalan</span></label>
+          <label><input type="radio" name="sport" value="bike"><span>Sepeda</span></label>
+        </div>
+      </fieldset>
+
+      <details class="settings">
+        <summary>Pengaturan lanjutan</summary>
+        <label class="field">Koreksi ketinggian (meter)
+          <input id="offset" type="number" step="1" value="0">
+        </label>
+        <small>Isi bila Anda tahu ketinggian tempat Anda berdiri. Contoh: GPS menunjukkan 40 m padahal sebenarnya 25 m, isi -15.</small>
+        <label class="field">Batas akurasi GPS
+          <select id="accLimit">
+            <option value="15">Ketat, maksimal ±15 m</option>
+            <option value="30" selected>Normal, maksimal ±30 m (disarankan)</option>
+            <option value="50">Longgar, maksimal ±50 m (hutan atau area padat gedung)</option>
+          </select>
+        </label>
+      </details>
+    </div>
+
+    <button id="btnStart" class="btn" type="button" disabled>Mulai</button>
+    <p id="prepHint" class="hint" role="status"></p>
+    <button id="btnRecheck" class="link" type="button">Periksa ulang internet dan GPS</button>
+  </section>
+
+  <!-- Layar 2: aktivitas berjalan -->
+  <section id="screenRun" hidden aria-label="Aktivitas berjalan">
+    <p class="status"><span id="sigDot" class="dot"></span><span id="sigTxt" role="status">Menunggu titik GPS pertama…</span></p>
+
+    <div class="panel readout">
+      <span class="label">Jarak tempuh</span>
+      <div class="big"><span id="rDist">0</span><span class="unit">m</span></div>
+      <span id="rKm" class="sub">0,00 km</span>
+    </div>
+
+    <div class="panel pair">
+      <div>
+        <span class="label">Waktu</span>
+        <div class="val" id="rTime">00:00</div>
+      </div>
+      <div>
+        <span class="label">Ketinggian (mdpl)</span>
+        <div class="val"><span id="rAlt">—</span><span class="unit">m</span></div>
+        <span id="rAltNote" class="sub" style="font-size:13px"></span>
+      </div>
+    </div>
+
+    <div class="panel trio">
+      <div><span class="label">Naik</span><div class="val sm" id="rGain">0 m</div></div>
+      <div><span class="label">Turun</span><div class="val sm" id="rLoss">0 m</div></div>
+      <div><span class="label">Tempo</span><div class="val sm" id="rPace">—</div></div>
+    </div>
+
+    <p id="runNote" class="note warn" role="status"></p>
+    <p id="wakeNote" class="note"></p>
+    <div style="height:12px"></div>
+    <button id="btnStop" class="btn danger" type="button">Selesai</button>
+  </section>
+
+  <!-- Layar 3: hasil dan ekspor -->
+  <section id="screenDone" hidden aria-labelledby="doneTitle">
+    <div class="panel">
+      <h2 id="doneTitle">Aktivitas selesai</h2>
+      <span class="label">Jarak tempuh</span>
+      <div class="big"><span id="dDist">0</span><span class="unit">m</span></div>
+      <span id="dKm" class="sub"></span>
+
+      <div class="sum-grid">
+        <div><span class="label">Waktu</span><div class="val xs" id="dTime">—</div></div>
+        <div><span class="label">Tempo</span><div class="val xs" id="dPace">—</div></div>
+        <div><span class="label">Kecepatan</span><div class="val xs" id="dSpeed">—</div></div>
+        <div><span class="label">Naik</span><div class="val xs" id="dGain">—</div></div>
+        <div><span class="label">Turun</span><div class="val xs" id="dLoss">—</div></div>
+        <div><span class="label">Terendah dan tertinggi</span><div class="val xs" id="dAlt">—</div></div>
+      </div>
+
+      <p id="noData" class="note warn" hidden>Belum ada pergerakan yang terekam, jadi belum ada data yang bisa diekspor.</p>
+
+      <figure id="routeBox" class="viz">
+        <figcaption class="label">Rute</figcaption>
+        <svg id="routeSvg" viewBox="0 0 320 200" role="img" aria-label="Gambar rute yang ditempuh"></svg>
+      </figure>
+      <figure id="profBox" class="viz">
+        <figcaption class="label">Profil ketinggian (mdpl)</figcaption>
+        <svg id="profSvg" viewBox="0 0 320 90" role="img" aria-label="Grafik ketinggian sepanjang rute"></svg>
+      </figure>
+      <p id="noAlt" class="note" hidden>Perangkat ini tidak mengirim data ketinggian, sehingga grafik ketinggian tidak tersedia.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Ekspor data</h2>
+      <label class="field" style="margin-top:0;margin-bottom:14px">Nama aktivitas
+        <input id="nameInput" type="text" maxlength="80">
+      </label>
+      <div class="stack">
+        <button id="btnGpx" class="btn" type="button">Unduh GPX (disarankan)</button>
+        <button id="btnTcx" class="btn ghost" type="button">Unduh TCX</button>
+      </div>
+      <ol class="steps">
+        <li>Unduh file GPX, lalu buka strava.com lewat browser dan masuk ke akun Anda.</li>
+        <li>Pilih tombol + di pojok kanan atas, lalu Upload Activity dan File, kemudian pilih file tadi.</li>
+        <li>Periksa nama dan jenis olahraga, lalu simpan.</li>
+      </ol>
+      <p class="note">Platform lain seperti Garmin Connect, Komoot, atau adidas Running umumnya juga bisa mengimpor GPX lewat menu impor di situs webnya. Ketinggian dari GPS ponsel bisa meleset beberapa meter.</p>
+    </div>
+
+    <button id="btnNew" class="btn ghost" type="button">Aktivitas baru</button>
+  </section>
+</main>
+
+<noscript><p style="padding:16px">Halaman ini membutuhkan JavaScript agar bisa berjalan.</p></noscript>
+
+<script>
+'use strict';
+
+/* ===== Konstanta ===== */
+const SETTINGS_KEY = 'pelacak-gps-pengaturan-v1';
+const DRAFT_KEY = 'pelacak-gps-draft-v1';
+const HEARTBEAT_MS = 15000;  // saat diam, simpan titik tiap 15 detik agar waktu di file ekspor tetap tercatat
+const GAIN_STEP = 3;         // selisih ketinggian minimal (m) sebelum dihitung naik/turun, agar noise tidak ikut
+const MAX_SPEED = 30;        // m/s; lompatan lebih cepat dari ini dianggap kesalahan GPS
+const SPORTS = {
+  run:  { label: 'Lari',      gpx: 'running', tcx: 'Running' },
+  walk: { label: 'Jalan',     gpx: 'walking', tcx: 'Other' },
+  bike: { label: 'Bersepeda', gpx: 'cycling', tcx: 'Biking' }
+};
+
+const settings = { offset: 0, accLimit: 30 };
+const state = {
+  phase: 'prep',                         // prep | run | done
+  watchId: null,
+  netTried: false, netChecking: false, netLatched: false, netTimer: null,
+  gpsLocked: false, gpsError: null, lastAcc: null, lastFixAt: 0,
+  clock: null,                           // acuan jam dari GPS
+  altWin: [], altNow: null, altAcc: null, refAlt: null,
+  track: [], last: null, dist: 0, gain: 0, loss: 0,
+  startMs: 0, endMs: 0, sport: 'run', exported: false,
+  wakeLock: null, hiddenAt: 0, lastSave: 0, stopArmed: false, stopTimer: null
+};
+
+/* ===== Alat bantu ===== */
+function $(id) { return document.getElementById(id); }
+function pad(n) { return String(n).padStart(2, '0'); }
+function fmtInt(n) { return Math.round(n).toLocaleString('id-ID'); }
+function fmtDec(n, d) {
+  d = d === undefined ? 2 : d;
+  return n.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h > 0 ? h + ':' + pad(m) + ':' + pad(x) : pad(m) + ':' + pad(x);
+}
+function fmtPace(distM, ms) {
+  if (distM < 20 || ms <= 0) return '—';
+  const total = Math.round((ms / 1000) / (distM / 1000));
+  const m = Math.floor(total / 60), s = total % 60;
+  return m > 99 ? '—' : m + ':' + pad(s) + ' /km';
+}
+function fmtClock(ms) {
+  return new Date(ms).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+}
+function iso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z'); }
+function esc(s) {
+  return String(s).replace(/[<>&"']/g, function (c) {
+    return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c];
+  });
+}
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371008.8, rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/* ===== Jam acuan dari GPS (tetap berjalan walau internet mati) ===== */
+function nowMs() {
+  return state.clock ? state.clock.base + (performance.now() - state.clock.perf) : Date.now();
+}
+function syncClock(ts) {
+  const perf = performance.now();
+  if (!state.clock) { state.clock = { base: ts, perf: perf }; return; }
+  const est = state.clock.base + (perf - state.clock.perf);
+  if (Math.abs(ts - est) > 5000) state.clock = { base: ts, perf: perf };
+}
+
+/* ===== Pengaturan dan draft (disimpan di perangkat) ===== */
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    if (s && isFinite(s.offset)) settings.offset = Number(s.offset);
+    if (s && [15, 30, 50].indexOf(Number(s.accLimit)) >= 0) settings.accLimit = Number(s.accLimit);
+  } catch (e) { /* abaikan */ }
+}
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* abaikan */ }
+}
+function saveDraft(finished) {
+  if (!state.track.length) return;
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      v: 1, sport: state.sport, startMs: state.startMs, endMs: state.endMs,
+      dist: state.dist, gain: state.gain, loss: state.loss, finished: !!finished, track: state.track
+    }));
+  } catch (e) { /* penyimpanan penuh atau diblokir */ }
+}
+function loadDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (!d || !Array.isArray(d.track) || d.track.length < 2) return null;
+    return d;
+  } catch (e) { return null; }
+}
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* abaikan */ }
+}
+
+/* ===== Cek internet (hanya dibutuhkan di awal) ===== */
+async function pingInternet() {
+  if (!navigator.onLine) return false;
+  const targets = ['https://www.gstatic.com/generate_204', 'https://www.cloudflare.com/cdn-cgi/trace'];
+  for (const url of targets) {
+    const ctl = new AbortController();
+    const timer = setTimeout(function () { ctl.abort(); }, 6000);
+    try {
+      await fetch(url + '?t=' + Date.now(), { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
+      return true;
+    } catch (e) { /* coba alamat berikutnya */ }
+    finally { clearTimeout(timer); }
+  }
+  return false;
+}
+async function checkNet() {
+  if (state.phase !== 'prep' || state.netLatched || state.netChecking) return;
+  state.netChecking = true;
+  renderPrep();
+  const ok = await pingInternet();
+  state.netChecking = false;
+  state.netTried = true;
+  if (ok) {
+    state.netLatched = true;
+  } else {
+    clearTimeout(state.netTimer);
+    state.netTimer = setTimeout(checkNet, 4000);
+  }
+  renderPrep();
+}
+
+/* ===== GPS ===== */
+function startWatch() {
+  if (!('geolocation' in navigator)) { renderPrep(); return; }
+  if (state.watchId !== null) return;
+  state.watchId = navigator.geolocation.watchPosition(onFix, onGeoError, {
+    enableHighAccuracy: true, maximumAge: 0, timeout: 30000
+  });
+}
+function stopWatch() {
+  if (state.watchId !== null && 'geolocation' in navigator) navigator.geolocation.clearWatch(state.watchId);
+  state.watchId = null;
+}
+function onGeoError(err) {
+  state.gpsError = err;
+  if (state.phase === 'prep' && (err.code === 1 || err.code === 2)) state.gpsLocked = false;
+  if (state.phase === 'prep') renderPrep();
+}
+function smoothAltitude(c) {
+  const raw = c.altitude;
+  if (raw === null || raw === undefined || !isFinite(raw)) return null;
+  state.altWin.push(raw);
+  if (state.altWin.length > 5) state.altWin.shift();
+  const avg = state.altWin.reduce(function (s, v) { return s + v; }, 0) / state.altWin.length;
+  return avg + settings.offset;
+}
+function onFix(pos) {
+  const c = pos.coords;
+  state.gpsError = null;
+  state.lastAcc = c.accuracy;
+  state.lastFixAt = performance.now();
+  if (state.phase === 'prep') {
+    if (c.accuracy <= settings.accLimit) {
+      syncClock(pos.timestamp);
+      state.gpsLocked = true;
+      const ele = smoothAltitude(c);
+      if (ele !== null) { state.altNow = ele; state.altAcc = c.altitudeAccuracy; }
+    }
+    renderPrep();
+  } else if (state.phase === 'run') {
+    syncClock(pos.timestamp);
+    handleRunFix(pos);
+  }
+}
+
+/* ===== Inti penghitungan jarak dan ketinggian ===== */
+function addPoint(lat, lon, ele, t) {
+  const p = {
+    lat: Math.round(lat * 1e7) / 1e7,
+    lon: Math.round(lon * 1e7) / 1e7,
+    ele: (ele === null || ele === undefined) ? null : Math.round(ele * 10) / 10,
+    t: t,
+    d: Math.round(state.dist * 10) / 10
+  };
+  state.track.push(p);
+  state.last = p;
+}
+function updateElevation(ele) {
+  if (ele === null || ele === undefined) return;
+  if (state.refAlt === null) { state.refAlt = ele; return; }
+  const diff = ele - state.refAlt;
+  if (Math.abs(diff) >= GAIN_STEP) {
+    if (diff > 0) state.gain += diff; else state.loss += -diff;
+    state.refAlt = ele;
+  }
+}
+function handleRunFix(pos) {
+  const c = pos.coords, t = pos.timestamp;
+  if (c.accuracy > settings.accLimit) return;          // titik kurang akurat diabaikan
+  const ele = smoothAltitude(c);
+  if (ele !== null) { state.altNow = ele; state.altAcc = c.altitudeAccuracy; }
+  const prev = state.last;
+  if (!prev) {
+    updateElevation(ele);
+    addPoint(c.latitude, c.longitude, ele, t);
+    return;
+  }
+  const dt = (t - prev.t) / 1000;
+  if (dt <= 0) return;
+  const d = haversine(prev.lat, prev.lon, c.latitude, c.longitude);
+  const minStep = Math.max(3, Math.min(c.accuracy * 0.5, 15));  // gerakan di bawah ini dianggap getaran GPS
+  if (d < minStep) {
+    if (t - prev.t >= HEARTBEAT_MS) addPoint(prev.lat, prev.lon, ele !== null ? ele : prev.ele, t);
+    return;
+  }
+  if (d / dt > MAX_SPEED) return;                      // lompatan tidak wajar
+  state.dist += d;
+  updateElevation(ele);
+  addPoint(c.latitude, c.longitude, ele, t);
+}
+
+/* ===== Layar persiapan ===== */
+function isReady() { return state.netLatched && state.gpsLocked && !!state.clock; }
+function setCheck(id, st, txt) {
+  const li = $(id);
+  li.dataset.state = st;
+  li.querySelector('small').textContent = txt;
+}
+function renderPrep() {
+  if (state.netLatched) {
+    setCheck('ckNet', 'ok', navigator.onLine ? 'Tersambung. Setelah semuanya siap, internet boleh dimatikan.' : 'Sudah terverifikasi. Internet boleh tetap mati.');
+  } else if (!state.netTried) {
+    setCheck('ckNet', 'wait', 'Memeriksa sambungan internet…');
+  } else {
+    setCheck('ckNet', 'fail', 'Belum tersambung. Nyalakan data seluler atau Wi-Fi terlebih dahulu.');
+  }
+
+  const err = state.gpsError;
+  if (!('geolocation' in navigator)) {
+    setCheck('ckGps', 'fail', 'Browser ini tidak mendukung GPS.');
+  } else if (err && err.code === 1) {
+    setCheck('ckGps', 'fail', 'Izin lokasi ditolak. Izinkan akses lokasi untuk halaman ini di pengaturan browser, lalu ketuk Periksa ulang.');
+  } else if (err && err.code === 2) {
+    setCheck('ckGps', 'fail', 'Lokasi tidak tersedia. Pastikan GPS di ponsel menyala.');
+  } else if (state.gpsLocked) {
+    setCheck('ckGps', 'ok', 'Terkunci, akurasi ±' + Math.round(state.lastAcc) + ' m' + (state.altNow !== null ? ', ketinggian ' + fmtInt(state.altNow) + ' mdpl' : ''));
+  } else if (state.lastAcc !== null) {
+    setCheck('ckGps', 'wait', 'Mencari sinyal yang lebih akurat (saat ini ±' + Math.round(state.lastAcc) + ' m, perlu ' + settings.accLimit + ' m atau kurang). Coba ke tempat terbuka.');
+  } else {
+    setCheck('ckGps', 'wait', 'Mencari sinyal GPS…');
+  }
+
+  if (state.clock && state.gpsLocked) setCheck('ckTime', 'ok', 'Jam terkunci dari GPS: ' + fmtClock(nowMs()));
+  else setCheck('ckTime', 'wait', 'Menunggu lokasi pertama…');
+
+  const ready = isReady();
+  $('btnStart').disabled = !ready;
+  $('prepHint').textContent = ready
+    ? 'Semua siap. Internet boleh dimatikan sekarang. Jangan tutup atau muat ulang halaman ini selama aktivitas.'
+    : 'Tombol Mulai aktif setelah internet, GPS, dan jam terkunci.';
+}
+
+/* ===== Layar berjalan ===== */
+function renderSignal() {
+  let cls = '', msg;
+  const err = state.gpsError;
+  if (err && err.code === 1) { cls = 'bad'; msg = 'Izin lokasi dicabut, pelacakan berhenti.'; }
+  else if (err && err.code === 2) { cls = 'bad'; msg = 'Lokasi tidak tersedia. Cek apakah GPS ponsel masih menyala.'; }
+  else if (state.lastAcc === null) { msg = 'Menunggu titik GPS pertama…'; }
+  else {
+    const age = (performance.now() - state.lastFixAt) / 1000;
+    if (age > 10) { cls = 'bad'; msg = 'Sinyal GPS hilang sekitar ' + Math.round(age) + ' detik.'; }
+    else if (state.lastAcc > settings.accLimit) { cls = 'warn'; msg = 'Sinyal lemah (±' + Math.round(state.lastAcc) + ' m), titik diabaikan.'; }
+    else { cls = 'good'; msg = 'GPS baik (±' + Math.round(state.lastAcc) + ' m)'; }
+  }
+  $('sigDot').className = 'dot ' + cls;
+  $('sigTxt').textContent = msg;
+}
+function renderRun() {
+  const elapsed = nowMs() - state.startMs;
+  $('rTime').textContent = fmtDuration(elapsed);
+  $('rDist').textContent = fmtInt(state.dist);
+  $('rKm').textContent = fmtDec(state.dist / 1000) + ' km';
+  $('rAlt').textContent = state.altNow === null ? '—' : fmtInt(state.altNow);
+  if (state.altNow !== null) $('rAltNote').textContent = state.altAcc ? 'perkiraan ±' + Math.round(state.altAcc) + ' m' : '';
+  else $('rAltNote').textContent = state.track.length ? 'Tidak tersedia di perangkat ini' : 'Menunggu GPS…';
+  $('rGain').textContent = fmtInt(state.gain) + ' m';
+  $('rLoss').textContent = fmtInt(state.loss) + ' m';
+  $('rPace').textContent = fmtPace(state.dist, elapsed);
+  renderSignal();
+}
+function tick() {
+  if (state.phase === 'run') {
+    renderRun();
+    const n = performance.now();
+    if (n - state.lastSave > 10000) { state.lastSave = n; saveDraft(false); }
+  } else if (state.phase === 'prep' && state.clock && state.gpsLocked) {
+    $('ckTime').querySelector('small').textContent = 'Jam terkunci dari GPS: ' + fmtClock(nowMs());
+  }
+}
+
+/* ===== Menjaga layar tetap menyala ===== */
+async function requestWake() {
+  let ok = false;
+  try {
+    if ('wakeLock' in navigator) {
+      state.wakeLock = await navigator.wakeLock.request('screen');
+      state.wakeLock.addEventListener('release', function () { state.wakeLock = null; });
+      ok = true;
+    }
+  } catch (e) { ok = false; }
+  $('wakeNote').textContent = ok
+    ? 'Layar dijaga tetap menyala selama aktivitas.'
+    : 'Browser ini tidak bisa menjaga layar tetap menyala. Atur waktu layar ke paling lama dan jangan kunci layar, karena pelacakan berhenti saat layar mati.';
+}
+function releaseWake() {
+  try { if (state.wakeLock) state.wakeLock.release(); } catch (e) { /* abaikan */ }
+  state.wakeLock = null;
+}
+
+/* ===== Mulai dan selesai ===== */
+function showScreen(name) {
+  $('screenPrep').hidden = name !== 'prep';
+  $('screenRun').hidden = name !== 'run';
+  $('screenDone').hidden = name !== 'done';
+  window.scrollTo(0, 0);
+}
+function startRun() {
+  if (!isReady() || state.phase !== 'prep') return;
+  if (!$('draftBanner').hidden && !confirm('Ada aktivitas sebelumnya yang belum diekspor. Memulai aktivitas baru akan menggantinya. Lanjut?')) return;
+  $('draftBanner').hidden = true;
+  clearTimeout(state.netTimer);
+  const sel = document.querySelector('input[name="sport"]:checked');
+  state.sport = sel && SPORTS[sel.value] ? sel.value : 'run';
+  Object.assign(state, {
+    phase: 'run', track: [], last: null, dist: 0, gain: 0, loss: 0, refAlt: null,
+    endMs: 0, exported: false, lastSave: performance.now()
+  });
+  state.startMs = nowMs();
+  $('runNote').textContent = '';
+  showScreen('run');
+  renderRun();
+  requestWake();
+}
+function finishRun() {
+  if (state.phase !== 'run') return;
+  state.endMs = nowMs();
+  state.phase = 'done';
+  stopWatch();
+  releaseWake();
+  saveDraft(true);
+  showScreen('done');
+  renderDone();
+}
+function disarmStop() {
+  state.stopArmed = false;
+  $('btnStop').textContent = 'Selesai';
+}
+
+/* ===== Layar hasil ===== */
+function partOfDay(ms) {
+  const h = new Date(ms).getHours();
+  if (h < 4) return 'Malam';
+  if (h < 11) return 'Pagi';
+  if (h < 15) return 'Siang';
+  if (h < 18) return 'Sore';
+  return 'Malam';
+}
+function defaultName() { return SPORTS[state.sport].label + ' ' + partOfDay(state.startMs); }
+
+function drawRoute() {
+  const svg = $('routeSvg'), pts = state.track;
+  $('routeBox').hidden = pts.length < 2;
+  if (pts.length < 2) { svg.innerHTML = ''; return; }
+  const W = 320, H = 200, P = 16;
+  let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+  pts.forEach(function (p) {
+    if (p.lat < minLat) minLat = p.lat; if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lon < minLon) minLon = p.lon; if (p.lon > maxLon) maxLon = p.lon;
+  });
+  const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
+  const w = Math.max((maxLon - minLon) * k, 1e-7), h = Math.max(maxLat - minLat, 1e-7);
+  const s = Math.min((W - 2 * P) / w, (H - 2 * P) / h);
+  const ox = (W - w * s) / 2, oy = (H - h * s) / 2;
+  const X = function (p) { return (ox + (p.lon - minLon) * k * s).toFixed(1); };
+  const Y = function (p) { return (oy + (maxLat - p.lat) * s).toFixed(1); };
+  const line = pts.map(function (p) { return X(p) + ',' + Y(p); }).join(' ');
+  const a = pts[0], b = pts[pts.length - 1];
+  svg.innerHTML = '<polyline class="route-line" points="' + line + '"/>' +
+    '<circle class="pt-start" cx="' + X(a) + '" cy="' + Y(a) + '" r="6"/>' +
+    '<circle class="pt-end" cx="' + X(b) + '" cy="' + Y(b) + '" r="6"/>';
+}
+function drawProfile() {
+  const svg = $('profSvg');
+  const pts = state.track.filter(function (p) { return p.ele !== null; });
+  const ok = pts.length >= 2;
+  $('profBox').hidden = !ok;
+  $('noAlt').hidden = ok || state.track.length < 2;
+  if (!ok) { svg.innerHTML = ''; return; }
+  const W = 320, H = 90, P = 8;
+  const maxD = Math.max(pts[pts.length - 1].d, 1);
+  let lo = Infinity, hi = -Infinity;
+  pts.forEach(function (p) { if (p.ele < lo) lo = p.ele; if (p.ele > hi) hi = p.ele; });
+  const range = Math.max(hi - lo, 5);
+  const X = function (p) { return P + (p.d / maxD) * (W - 2 * P); };
+  const Y = function (p) { return H - P - ((p.ele - lo) / range) * (H - 2 * P); };
+  const line = pts.map(function (p) { return X(p).toFixed(1) + ',' + Y(p).toFixed(1); }).join(' ');
+  const area = 'M' + X(pts[0]).toFixed(1) + ',' + (H - P) + ' L' + line.replace(/ /g, ' L') + ' L' + X(pts[pts.length - 1]).toFixed(1) + ',' + (H - P) + ' Z';
+  svg.innerHTML = '<path class="prof-area" d="' + area + '"/><polyline class="prof-line" points="' + line + '"/>';
+}
+function renderDone() {
+  const elapsed = Math.max(0, state.endMs - state.startMs);
+  const hasData = state.track.length >= 2;
+  $('dDist').textContent = fmtInt(state.dist);
+  $('dKm').textContent = fmtDec(state.dist / 1000) + ' km';
+  $('dTime').textContent = fmtDuration(elapsed);
+  $('dPace').textContent = fmtPace(state.dist, elapsed);
+  $('dSpeed').textContent = (state.dist >= 20 && elapsed > 0) ? fmtDec((state.dist / 1000) / (elapsed / 3600000), 1) + ' km/jam' : '—';
+  $('dGain').textContent = fmtInt(state.gain) + ' m';
+  $('dLoss').textContent = fmtInt(state.loss) + ' m';
+  const eles = state.track.map(function (p) { return p.ele; }).filter(function (v) { return v !== null; });
+  $('dAlt').textContent = eles.length ? fmtInt(Math.min.apply(null, eles)) + ' sampai ' + fmtInt(Math.max.apply(null, eles)) + ' m' : '—';
+  $('nameInput').value = defaultName();
+  $('noData').hidden = hasData;
+  $('btnGpx').disabled = !hasData;
+  $('btnTcx').disabled = !hasData;
+  drawRoute();
+  drawProfile();
+}
+
+/* ===== Ekspor GPX dan TCX ===== */
+function buildGPX(a) {
+  const sp = SPORTS[a.sport] || SPORTS.run;
+  const pts = a.track.map(function (p) {
+    const ele = (p.ele === null || p.ele === undefined) ? '' : '<ele>' + p.ele.toFixed(1) + '</ele>';
+    return '      <trkpt lat="' + p.lat.toFixed(7) + '" lon="' + p.lon.toFixed(7) + '">' + ele + '<time>' + iso(p.t) + '</time></trkpt>';
+  }).join('\n');
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<gpx version="1.1" creator="Pelacak Jarak GPS" xmlns="http://www.topografix.com/GPX/1/1" ' +
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
+    'xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">\n' +
+    '  <metadata>\n    <name>' + esc(a.name) + '</name>\n    <time>' + iso(a.track[0].t) + '</time>\n  </metadata>\n' +
+    '  <trk>\n    <name>' + esc(a.name) + '</name>\n    <type>' + sp.gpx + '</type>\n    <trkseg>\n' +
+    pts + '\n    </trkseg>\n  </trk>\n</gpx>\n';
+}
+function buildTCX(a) {
+  const sp = SPORTS[a.sport] || SPORTS.run;
+  const first = a.track[0], last = a.track[a.track.length - 1];
+  const total = Math.max(0, (last.t - first.t) / 1000);
+  const pts = a.track.map(function (p) {
+    const ele = (p.ele === null || p.ele === undefined) ? '' : '\n            <AltitudeMeters>' + p.ele.toFixed(1) + '</AltitudeMeters>';
+    return '          <Trackpoint>\n' +
+      '            <Time>' + iso(p.t) + '</Time>\n' +
+      '            <Position><LatitudeDegrees>' + p.lat.toFixed(7) + '</LatitudeDegrees><LongitudeDegrees>' + p.lon.toFixed(7) + '</LongitudeDegrees></Position>' + ele + '\n' +
+      '            <DistanceMeters>' + p.d.toFixed(1) + '</DistanceMeters>\n' +
+      '          </Trackpoint>';
+  }).join('\n');
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n' +
+    '  <Activities>\n' +
+    '    <Activity Sport="' + sp.tcx + '">\n' +
+    '      <Id>' + iso(first.t) + '</Id>\n' +
+    '      <Lap StartTime="' + iso(first.t) + '">\n' +
+    '        <TotalTimeSeconds>' + total.toFixed(0) + '</TotalTimeSeconds>\n' +
+    '        <DistanceMeters>' + last.d.toFixed(1) + '</DistanceMeters>\n' +
+    '        <Calories>0</Calories>\n' +
+    '        <Intensity>Active</Intensity>\n' +
+    '        <TriggerMethod>Manual</TriggerMethod>\n' +
+    '        <Track>\n' + pts + '\n        </Track>\n' +
+    '      </Lap>\n' +
+    '    </Activity>\n' +
+    '  </Activities>\n' +
+    '</TrainingCenterDatabase>\n';
+}
+function download(filename, mime, text) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+}
+function exportActivity(kind) {
+  if (state.track.length < 2) return;
+  const a = {
+    name: ($('nameInput').value || '').trim() || defaultName(),
+    sport: state.sport,
+    track: state.track
+  };
+  const d = new Date(state.startMs);
+  const stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes());
+  if (kind === 'gpx') download('aktivitas-' + stamp + '.gpx', 'application/gpx+xml', buildGPX(a));
+  else download('aktivitas-' + stamp + '.tcx', 'application/vnd.garmin.tcx+xml', buildTCX(a));
+  state.exported = true;
+}
+
+/* ===== Pemulihan aktivitas yang belum diekspor ===== */
+function showDraftBanner(d) {
+  const when = new Date(d.startMs || d.track[0].t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+  $('draftText').textContent = 'Ada aktivitas yang belum diekspor: ' + fmtInt(d.dist || 0) + ' m, dimulai ' + when + '.';
+  $('draftBanner').hidden = false;
+  $('btnDraftOpen').onclick = function () { restoreDraft(d); };
+  $('btnDraftDrop').onclick = function () {
+    if (confirm('Buang aktivitas ini dari perangkat?')) { clearDraft(); $('draftBanner').hidden = true; }
+  };
+}
+function restoreDraft(d) {
+  stopWatch();
+  clearTimeout(state.netTimer);
+  Object.assign(state, {
+    phase: 'done', track: d.track, last: d.track[d.track.length - 1],
+    dist: d.dist || 0, gain: d.gain || 0, loss: d.loss || 0,
+    startMs: d.startMs || d.track[0].t,
+    endMs: d.endMs || d.track[d.track.length - 1].t,
+    sport: SPORTS[d.sport] ? d.sport : 'run', exported: false
+  });
+  $('draftBanner').hidden = true;
+  showScreen('done');
+  renderDone();
+}
+
+/* ===== Pemasangan tombol dan peristiwa ===== */
+$('btnStart').addEventListener('click', startRun);
+$('btnStop').addEventListener('click', function () {
+  if (!state.stopArmed) {
+    state.stopArmed = true;
+    $('btnStop').textContent = 'Ketuk sekali lagi untuk mengakhiri';
+    state.stopTimer = setTimeout(disarmStop, 4000);
+    return;
+  }
+  clearTimeout(state.stopTimer);
+  disarmStop();
+  finishRun();
+});
+$('btnGpx').addEventListener('click', function () { exportActivity('gpx'); });
+$('btnTcx').addEventListener('click', function () { exportActivity('tcx'); });
+$('btnNew').addEventListener('click', function () {
+  if (!state.exported && state.track.length >= 2 && !confirm('Data aktivitas ini belum diekspor dan akan dihapus. Lanjut?')) return;
+  clearDraft();
+  location.reload();
+});
+$('btnRecheck').addEventListener('click', function () {
+  stopWatch();
+  clearTimeout(state.netTimer);
+  Object.assign(state, {
+    netTried: false, netChecking: false, netLatched: false,
+    gpsLocked: false, gpsError: null, lastAcc: null, clock: null, altWin: [], altNow: null, altAcc: null
+  });
+  renderPrep();
+  startWatch();
+  checkNet();
+});
+$('offset').addEventListener('change', function () {
+  const v = parseFloat($('offset').value);
+  settings.offset = isFinite(v) ? v : 0;
+  state.altWin = [];
+  saveSettings();
+});
+$('accLimit').addEventListener('change', function () {
+  settings.accLimit = Number($('accLimit').value) || 30;
+  saveSettings();
+  renderPrep();
+});
+window.addEventListener('online', function () { if (state.phase === 'prep') checkNet(); });
+window.addEventListener('offline', function () { if (state.phase === 'prep') renderPrep(); });
+window.addEventListener('beforeunload', function (e) {
+  if (state.phase === 'run') { e.preventDefault(); e.returnValue = ''; }
+});
+document.addEventListener('visibilitychange', function () {
+  if (state.phase !== 'run') return;
+  if (document.hidden) {
+    state.hiddenAt = Date.now();
+  } else {
+    const gap = state.hiddenAt ? Date.now() - state.hiddenAt : 0;
+    state.hiddenAt = 0;
+    requestWake();
+    if (gap > 5000) {
+      $('runNote').textContent = 'Halaman sempat berada di latar belakang sekitar ' + Math.round(gap / 1000) + ' detik. Titik GPS pada periode itu mungkin tidak terekam.';
+    }
+  }
+});
+
+/* ===== Mulai ===== */
+function init() {
+  loadSettings();
+  $('offset').value = settings.offset;
+  $('accLimit').value = String(settings.accLimit);
+  if (window.isSecureContext === false) $('secureNote').hidden = false;
+  const d = loadDraft();
+  if (d) showDraftBanner(d);
+  renderPrep();
+  startWatch();
+  checkNet();
+  setInterval(tick, 250);
+}
+init();
+</script>
+</body>
+</html>
